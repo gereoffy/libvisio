@@ -353,17 +353,7 @@ void libvisio::VSDContentCollector::_flushShape()
   }
 
   if (numPathElements > 1 && (numForeignElements || numTextElements))
-  {
-    librevenge::RVNGPropertyList propList;
-    if (shapeId && shapeId != MINUS_ONE)
-    {
-      librevenge::RVNGString stringId;
-      stringId.sprintf("id%u", shapeId);
-      propList.insert("draw:id", stringId);
-      shapeId = MINUS_ONE;
-    }
     m_shapeOutputDrawing->addStartLayer(librevenge::RVNGPropertyList());
-  }
   _flushCurrentPath(shapeId);
   if (numPathElements > 1 && (numForeignElements || numTextElements))
     m_shapeOutputDrawing->addEndLayer();
@@ -1364,6 +1354,8 @@ void libvisio::VSDContentCollector::_flushCurrentForeignData()
 
 void libvisio::VSDContentCollector::_flushCurrentPage()
 {
+  if (m_isShapeStarted)
+    _flushShape();
   if (m_pageShapeOrder != m_documentPageShapeOrders.end() && !m_pageShapeOrder->empty() &&
       m_groupMemberships != m_groupMembershipsSequence.end())
   {
@@ -1411,6 +1403,8 @@ void libvisio::VSDContentCollector::_flushCurrentPage()
   }
   m_pageOutputDrawing.clear();
   m_pageOutputText.clear();
+  m_shapeOutputDrawing = nullptr;
+  m_shapeOutputText = nullptr;
 }
 
 void libvisio::VSDContentCollector::collectDocumentTheme(const VSDXTheme *theme)
@@ -2396,11 +2390,11 @@ void libvisio::VSDContentCollector::collectNURBSTo(unsigned id, unsigned level, 
 
 void libvisio::VSDContentCollector::collectPolylineTo(unsigned /* id */, unsigned level, double x, double y, unsigned char xType, unsigned char yType, const std::vector<std::pair<double, double> > &points)
 {
+  std::vector<std::pair<double, double> > tmpPoints(points);
   _handleLevelChange(level);
 
   librevenge::RVNGPropertyList polyline;
-  std::vector<std::pair<double, double> > tmpPoints(points);
-  for (size_t i = 0; i< points.size(); i++)
+  for (size_t i = 0; i< tmpPoints.size(); i++)
   {
     polyline.clear();
     if (xType == 0)
@@ -2483,10 +2477,10 @@ void libvisio::VSDContentCollector::collectShapeData(unsigned id, unsigned level
   data.yType = yType;
   data.degree = degree;
   data.lastKnot = lastKnot;
-  data.points = controlPoints;
-  data.knots = knotVector;
-  data.weights = weights;
-  m_NURBSData[id] = data;
+  data.points = std::move(controlPoints);
+  data.knots = std::move(knotVector);
+  data.weights = std::move(weights);
+  m_NURBSData[id] = std::move(data);
 }
 
 /* Polyline shape data */
@@ -2496,8 +2490,8 @@ void libvisio::VSDContentCollector::collectShapeData(unsigned id, unsigned level
   PolylineData data;
   data.xType = xType;
   data.yType = yType;
-  data.points = points;
-  m_polylineData[id] = data;
+  data.points = std::move(points);
+  m_polylineData[id] = std::move(data);
 }
 
 void libvisio::VSDContentCollector::collectXFormData(unsigned level, const XForm &xform)
@@ -3794,10 +3788,6 @@ void libvisio::VSDContentCollector::endPage()
   {
     _handleLevelChange(0);
     _flushCurrentPage();
-    // TODO: this check does not prevent two pages mutually referencing themselves
-    // as their background pages. Or even longer cycle of pages.
-    if (m_currentPage.m_backgroundPageID == m_currentPage.m_currentPageID)
-      m_currentPage.m_backgroundPageID = MINUS_ONE;
     if (m_isBackgroundPage)
       m_pages.addBackgroundPage(std::move(m_currentPage));
     else

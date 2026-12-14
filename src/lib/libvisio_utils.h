@@ -49,10 +49,11 @@ namespace libvisio
 
 typedef std::shared_ptr<librevenge::RVNGInputStream> RVNGInputStreamPtr_t;
 
-struct VSDDummyDeleter
+// The result points at input but owns nothing, so the caller keeps input alive.
+inline RVNGInputStreamPtr_t makeUnownedStreamPtr(librevenge::RVNGInputStream *const input)
 {
-  void operator()(void *) {}
-};
+  return RVNGInputStreamPtr_t(RVNGInputStreamPtr_t(), input);
+}
 
 template<typename T>
 std::unique_ptr<T> clone(const std::unique_ptr<T> &other)
@@ -72,6 +73,9 @@ double readDouble(librevenge::RVNGInputStream *input);
 const librevenge::RVNGString getColourString(const Colour &c);
 
 unsigned long getRemainingLength(librevenge::RVNGInputStream *input);
+
+// Seek to start + length, or to the end when that is past what a long can hold.
+void seekPast(librevenge::RVNGInputStream *input, unsigned long start, uint64_t length);
 
 void appendUCS4(librevenge::RVNGString &text, uint32_t ucs4Character);
 // Text in a Windows code page ("CP1252", "CP932" ...) or in UTF-16LE appended as UTF-8 (iconv, on

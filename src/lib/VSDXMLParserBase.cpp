@@ -65,9 +65,9 @@ void libvisio::VSDXMLParserBase::readGeometry(xmlTextReaderPtr reader)
       {
         m_currentGeometryList->clear();
         m_shape.m_geometries.erase(ix);
-        m_currentGeometryList = nullptr;
       }
     }
+    m_currentGeometryList = nullptr;
     return;
   }
 
@@ -166,6 +166,7 @@ void libvisio::VSDXMLParserBase::readGeometry(xmlTextReaderPtr reader)
   while (((XML_GEOM != tokenId && XML_SECTION != tokenId) || XML_READER_TYPE_END_ELEMENT != tokenType) && 1 == ret && (!m_watcher || !m_watcher->isError()));
   if (ret == 1)
     m_currentGeometryList->addGeometry(0, level+1, noFill, noLine, noShow);
+  m_currentGeometryList = nullptr;
 }
 
 void libvisio::VSDXMLParserBase::readMoveTo(xmlTextReaderPtr reader)
@@ -1258,7 +1259,7 @@ void libvisio::VSDXMLParserBase::readCharIX(xmlTextReaderPtr reader)
       if (XML_READER_TYPE_ELEMENT == tokenType)
       {
         long value = 0;
-        readLongData(value, reader);
+        ret = readLongData(value, reader);
         if (value &0x1)
           bold = true;
         else
@@ -1281,7 +1282,7 @@ void libvisio::VSDXMLParserBase::readCharIX(xmlTextReaderPtr reader)
       if (XML_READER_TYPE_ELEMENT == tokenType)
       {
         long value = 0;
-        readLongData(value, reader);
+        ret = readLongData(value, reader);
         switch (value)
         {
         case 1:
@@ -1303,7 +1304,7 @@ void libvisio::VSDXMLParserBase::readCharIX(xmlTextReaderPtr reader)
       if (XML_READER_TYPE_ELEMENT == tokenType)
       {
         long value = 0;
-        readLongData(value, reader);
+        ret = readLongData(value, reader);
         switch (value)
         {
         case 1:
@@ -1331,19 +1332,19 @@ void libvisio::VSDXMLParserBase::readCharIX(xmlTextReaderPtr reader)
       break;
     case XML_DBLUNDERLINE:
       if (XML_READER_TYPE_ELEMENT == tokenType)
-        readBoolData(doubleunderline, reader);
+        ret = readBoolData(doubleunderline, reader);
       break;
     case XML_OVERLINE:
       break;
     case XML_STRIKETHRU:
       if (XML_READER_TYPE_ELEMENT == tokenType)
-        readBoolData(strikeout, reader);
+        ret = readBoolData(strikeout, reader);
       break;
     case XML_HIGHLIGHT:
       break;
     case XML_DOUBLESTRIKETHROUGH:
       if (XML_READER_TYPE_ELEMENT == tokenType)
-        readBoolData(doublestrikeout, reader);
+        ret = readBoolData(doublestrikeout, reader);
       break;
     default:
       break;
@@ -1489,7 +1490,7 @@ void libvisio::VSDXMLParserBase::readParaIX(xmlTextReaderPtr reader)
       break;
     case XML_FLAGS:
       if (XML_READER_TYPE_ELEMENT == tokenType)
-        readUnsignedData(flags, reader);
+        ret = readUnsignedData(flags, reader);
       break;
     case XML_BULLET:
       if (XML_READER_TYPE_ELEMENT == tokenType)

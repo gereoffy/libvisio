@@ -24,6 +24,14 @@
 #include "VSDStylesCollector.h"
 #include "VSDMetaData.h"
 
+namespace
+{
+
+// The level grows by two for each stream nested in another.
+const unsigned MAX_STREAM_LEVEL = 256;
+
+}
+
 libvisio::VSDParser::VSDParser(librevenge::RVNGInputStream *input, librevenge::RVNGDrawingInterface *painter, librevenge::RVNGInputStream *container)
   : m_input(input), m_painter(painter), m_container(container), m_header(), m_collector(nullptr), m_shapeList(), m_currentLevel(0),
     m_stencils(), m_currentStencil(nullptr), m_shape(), m_isStencilStarted(false), m_isInStyles(false),
@@ -251,7 +259,7 @@ void libvisio::VSDParser::handleStreams(librevenge::RVNGInputStream *input, unsi
     }
     if (listSize <= 1)
       listSize = 0;
-    while (listSize--)
+    for (unsigned i = 0; i < listSize; ++i)
       pointerOrder.push_back(readU32(input));
   }
   catch (const EndOfStreamException &)
@@ -360,7 +368,7 @@ void libvisio::VSDParser::handleStream(const Pointer &ptr, unsigned idx, unsigne
         ((ptr.Format >> 4) == 0x0 && ((ptr.Type >= VSD_SCRATCH_LIST && ptr.Type <= VSD_SMART_TAG_LIST) || ptr.Type == VSD_OLE_LIST)))
     {
       // Each stream offset is handled once, however many pointers reach it.
-      if (visited.insert(ptr.Offset).second)
+      if (level < MAX_STREAM_LEVEL && visited.insert(ptr.Offset).second)
         handleStreams(&tmpInput, ptr.Type, shift, level+1, visited);
     }
   }
@@ -432,19 +440,17 @@ void libvisio::VSDParser::handleBlob(librevenge::RVNGInputStream *input, unsigne
 
 void libvisio::VSDParser::handleChunks(librevenge::RVNGInputStream *input, unsigned level)
 {
-  long endPos = 0;
-
   while (!input->isEnd())
   {
     if (!getChunkHeader(input))
       return;
     m_header.level += level;
-    endPos = m_header.dataLength+m_header.trailer+input->tell();
+    const unsigned long start = input->tell();
 
     _handleLevelChange(m_header.level);
     VSD_DEBUG_MSG(("VSDParser::handleChunks - parsing chunk type 0x%x\n", m_header.chunkType));
     handleChunk(input);
-    input->seek(endPos, librevenge::RVNG_SEEK_SET);
+    seekPast(input, start, static_cast<uint64_t>(m_header.dataLength) + m_header.trailer);
   }
 }
 
@@ -856,7 +862,7 @@ void libvisio::VSDParser::readNameIDX(librevenge::RVNGInputStream *input)
     if (iter != m_names.end())
       names[elementId] = iter->second;
   }
-  m_namesMapMap[m_header.level] = names;
+  m_namesMapMap[m_header.level] = std::move(names);
 }
 
 void libvisio::VSDParser::readNameIDX123(librevenge::RVNGInputStream *input)
@@ -871,7 +877,7 @@ void libvisio::VSDParser::readNameIDX123(librevenge::RVNGInputStream *input)
     if (iter != m_names.end())
       names[elementId] = iter->second;
   }
-  m_namesMapMap[m_header.level] = names;
+  m_namesMapMap[m_header.level] = std::move(names);
 
 }
 
@@ -1426,6 +1432,8 @@ void libvisio::VSDParser::readNURBSTo(librevenge::RVNGInputStream *input)
          m_header.dataLength - chunkBytesRead > 4)
   {
     length = readU32(input);
+    if (!length)
+      break;
     input->seek(1, librevenge::RVNG_SEEK_CUR);
     cellRef = readU8(input);
     if (cellRef < 6)
@@ -1682,8 +1690,8 @@ void libvisio::VSDParser::readShapeData(librevenge::RVNGInputStream *input)
     PolylineData data;
     data.xType = xType;
     data.yType = yType;
-    data.points = points;
-    m_shape.m_polylineData[m_header.id] = data;
+    data.points = std::move(points);
+    m_shape.m_polylineData[m_header.id] = std::move(data);
   }
 
   // NURBS data
@@ -1719,10 +1727,10 @@ void libvisio::VSDParser::readShapeData(librevenge::RVNGInputStream *input)
     data.degree = degree;
     data.xType = xType;
     data.yType = yType;
-    data.knots = knotVector;
-    data.weights = weights;
-    data.points = controlPoints;
-    m_shape.m_nurbsData[m_header.id] = data;
+    data.knots = std::move(knotVector);
+    data.weights = std::move(weights);
+    data.points = std::move(controlPoints);
+    m_shape.m_nurbsData[m_header.id] = std::move(data);
   }
 }
 
@@ -2080,6 +2088,8 @@ void libvisio::VSDParser::readParaIX(librevenge::RVNGInputStream *input)
 
   while (remainingData >= 4 && (blockLength = readU32(input)))
   {
+    if (blockLength < 4 || blockLength > remainingData || blockLength > getRemainingLength(input) + 4)
+      break;
     long blockEnd = blockLength-4 + input->tell();
     unsigned char blockType = readU8(input);
     unsigned char blockIdx = readU8(input);
@@ -2251,21 +2261,21 @@ void libvisio::VSDParser::readTextField(librevenge::RVNGInputStream *input)
       input->seek(1, librevenge::RVNG_SEEK_CUR);
       blockIdx = readU8(input);
       if (blockIdx != 2)
-        input->seek(inputPos + length, librevenge::RVNG_SEEK_SET);
+        seekPast(input, inputPos, length);
       else
       {
         input->seek(1, librevenge::RVNG_SEEK_CUR);
         formatNumber = readU16(input);
         if (0x80 != readU8(input))
         {
-          input->seek(inputPos + length, librevenge::RVNG_SEEK_SET);
+          seekPast(input, inputPos, length);
           blockIdx = 0;
         }
         else
         {
           if (0xc2 != readU8(input))
           {
-            input->seek(inputPos + length, librevenge::RVNG_SEEK_SET);
+            seekPast(input, inputPos, length);
             blockIdx = 0;
           }
           else
@@ -2329,7 +2339,7 @@ void libvisio::VSDParser::readMisc(librevenge::RVNGInputStream *input)
         }
       }
     }
-    input->seek(inputPos + length, librevenge::RVNG_SEEK_SET);
+    seekPast(input, inputPos, length);
   }
 }
 
