@@ -32,34 +32,6 @@ void checkWrite(int result)
     throw std::runtime_error("failed to write XML");
 }
 
-/* The properties as attributes, and the vectors among them (svg:linearGradient and the like) as
- * child elements named without their prefix, an item element for each of their property lists.
- */
-void writeProperties(xmlTextWriterPtr writer, const librevenge::RVNGPropertyList &propList)
-{
-  librevenge::RVNGPropertyList::Iter i(propList);
-  for (i.rewind(); i.next();)
-  {
-    if (!i.child())
-      checkWrite(xmlTextWriterWriteFormatAttribute(writer, BAD_CAST(i.key()), "%s", i()->getStr().cstr()));
-  }
-  for (i.rewind(); i.next();)
-  {
-    const librevenge::RVNGPropertyListVector *const vector = i.child();
-    if (!vector)
-      continue;
-    const char *const colon = strchr(i.key(), ':');
-    checkWrite(xmlTextWriterStartElement(writer, BAD_CAST(colon ? colon + 1 : i.key())));
-    for (unsigned long item = 0; item < vector->count(); ++item)
-    {
-      checkWrite(xmlTextWriterStartElement(writer, BAD_CAST("item")));
-      writeProperties(writer, (*vector)[item]);
-      checkWrite(xmlTextWriterEndElement(writer));
-    }
-    checkWrite(xmlTextWriterEndElement(writer));
-  }
-}
-
 } // anonymous namespace
 
 XmlDrawingGenerator::XmlDrawingGenerator(xmlTextWriterPtr writer)
@@ -198,7 +170,9 @@ void XmlDrawingGenerator::closeGroup()
 void XmlDrawingGenerator::setStyle(const librevenge::RVNGPropertyList &propList)
 {
   checkWrite(xmlTextWriterStartElement(m_writer, BAD_CAST("setStyle")));
-  writeProperties(m_writer, propList);
+  librevenge::RVNGPropertyList::Iter i(propList);
+  for (i.rewind(); i.next();)
+    checkWrite(xmlTextWriterWriteFormatAttribute(m_writer, BAD_CAST(i.key()), "%s", i()->getStr().cstr()));
   checkWrite(xmlTextWriterEndElement(m_writer));
 }
 
@@ -250,7 +224,9 @@ void XmlDrawingGenerator::drawPath(const librevenge::RVNGPropertyList &propList)
 void XmlDrawingGenerator::drawGraphicObject(const librevenge::RVNGPropertyList &propList)
 {
   checkWrite(xmlTextWriterStartElement(m_writer, BAD_CAST("drawGraphicObject")));
-  writeProperties(m_writer, propList);
+  librevenge::RVNGPropertyList::Iter i(propList);
+  for (i.rewind(); i.next();)
+    checkWrite(xmlTextWriterWriteFormatAttribute(m_writer, BAD_CAST(i.key()), "%s", i()->getStr().cstr()));
   checkWrite(xmlTextWriterEndElement(m_writer));
 }
 
