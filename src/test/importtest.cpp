@@ -234,6 +234,8 @@ class ImportTest : public CPPUNIT_NS::TestFixture
   CPPUNIT_TEST(testVsdxFillStylesFromTheme4);
   CPPUNIT_TEST(testVsdxFillStylesFromTheme5);
   CPPUNIT_TEST(testVsdxFillStylesFromTheme6);
+  CPPUNIT_TEST(testVsdxGradientFillStops);
+  CPPUNIT_TEST(testVsdxCroppedBitmaps);
 
   CPPUNIT_TEST(testVsdxPageSelfReferenceCycle);
   CPPUNIT_TEST(testVsdxTabRowShortPrefix);
@@ -270,6 +272,8 @@ class ImportTest : public CPPUNIT_NS::TestFixture
   void testVsdxFillStylesFromTheme4();
   void testVsdxFillStylesFromTheme5();
   void testVsdxFillStylesFromTheme6();
+  void testVsdxGradientFillStops();
+  void testVsdxCroppedBitmaps();
 
   void testVsdxPageSelfReferenceCycle();
   void testVsdxTabRowShortPrefix();
@@ -659,6 +663,67 @@ void ImportTest::testVsdxFillStylesFromTheme6()
   //assertXPath(m_doc, "/document/page/layer[1]//setStyle[2]", "fill-color", "#4672c4");
   assertXPath(m_doc, "/document/page/layer[2]//setStyle[2]", "fill-color", "#000000");
   assertXPath(m_doc, "/document/page/layer[3]//setStyle[2]", "fill-color", "#feffff");
+}
+
+// Visio 2013 gradient fills, each shape on its layer. Two opaque stops at the ends are the start
+// and end colours alone (the outside of a radial gradient is its start); other gradients keep a
+// vector in libodfgen's order: its last stop is at the start, a linear gradient's stops reversed.
+void ImportTest::testVsdxGradientFillStops()
+{
+  m_doc = parse("gradient-fills.vsdx", m_buffer);
+
+  // linear, 90 degrees (from the top down), red to blue
+  assertXPath(m_doc, "/document/page/layer[1]/setStyle[1]", "fill", "gradient");
+  assertXPath(m_doc, "/document/page/layer[1]/setStyle[1]", "style", "linear");
+  assertXPath(m_doc, "/document/page/layer[1]/setStyle[1]", "angle", "0.0000");
+  assertXPath(m_doc, "/document/page/layer[1]/setStyle[1]", "start-color", "#ff0000");
+  assertXPath(m_doc, "/document/page/layer[1]/setStyle[1]", "end-color", "#0000ff");
+  xmlXPathObjectPtr vectors = getXPathNode(m_doc, "count(/document/page/layer[1]/setStyle[1]/linearGradient)");
+  CPPUNIT_ASSERT_EQUAL(0.0, vectors->floatval);
+  xmlXPathFreeObject(vectors);
+
+  // linear, 0 degrees, red, green and blue: blue (the last stop) first
+  assertXPath(m_doc, "/document/page/layer[2]/setStyle[1]", "angle", "90.0000");
+  assertXPath(m_doc, "/document/page/layer[2]/setStyle[1]", "start-color", "#ff0000");
+  assertXPath(m_doc, "/document/page/layer[2]/setStyle[1]/linearGradient/item[1]", "stop-color", "#0000ff");
+  assertXPath(m_doc, "/document/page/layer[2]/setStyle[1]/linearGradient/item[1]", "offset", "0.0000%");
+  assertXPath(m_doc, "/document/page/layer[2]/setStyle[1]/linearGradient/item[2]", "stop-color", "#00c000");
+  assertXPath(m_doc, "/document/page/layer[2]/setStyle[1]/linearGradient/item[2]", "offset", "50.0000%");
+  assertXPath(m_doc, "/document/page/layer[2]/setStyle[1]/linearGradient/item[3]", "stop-color", "#ff0000");
+  assertXPath(m_doc, "/document/page/layer[2]/setStyle[1]/linearGradient/item[3]", "offset", "100.0000%");
+
+  // radial from the centre, red to blue: blue outside
+  assertXPath(m_doc, "/document/page/layer[3]/setStyle[1]", "style", "radial");
+  assertXPath(m_doc, "/document/page/layer[3]/setStyle[1]", "start-color", "#0000ff");
+  assertXPath(m_doc, "/document/page/layer[3]/setStyle[1]", "end-color", "#ff0000");
+  vectors = getXPathNode(m_doc, "count(/document/page/layer[3]/setStyle[1]/radialGradient)");
+  CPPUNIT_ASSERT_EQUAL(0.0, vectors->floatval);
+  xmlXPathFreeObject(vectors);
+
+  // linear, 0 degrees, opaque to transparent red: the transparent stop first
+  assertXPath(m_doc, "/document/page/layer[4]/setStyle[1]/linearGradient/item[1]", "stop-opacity", "0.0000%");
+  assertXPath(m_doc, "/document/page/layer[4]/setStyle[1]/linearGradient/item[2]", "stop-opacity", "100.0000%");
+}
+
+// Pictures larger than their shape (a 4 inch grid of 400 pixels, each shape on its layer): the
+// frame is the part inside the shape, fo:clip is measured against the bitmap's original size.
+void ImportTest::testVsdxCroppedBitmaps()
+{
+  m_doc = parse("cropped-pictures.vsdx", m_buffer);
+
+  // PNG without a resolution (96 DPI: 4.1667 inches), its second row's middle two cells
+  assertXPath(m_doc, "/document/page/layer[1]/drawGraphicObject", "width", "2.0000in");
+  assertXPath(m_doc, "/document/page/layer[1]/drawGraphicObject", "height", "1.0000in");
+  assertXPath(m_doc, "/document/page/layer[1]/drawGraphicObject", "x", "0.5000in");
+  assertXPath(m_doc, "/document/page/layer[1]/setStyle", "clip", "rect(1.0417in, 1.0417in, 2.0833in, 1.0417in)");
+  // PNG at 200 DPI (pHYs): 2 inches
+  assertXPath(m_doc, "/document/page/layer[2]/setStyle", "clip", "rect(0.5000in, 0.5000in, 1.0000in, 0.5000in)");
+  // JPEG at 300 DPI (JFIF density): 1.3333 inches
+  assertXPath(m_doc, "/document/page/layer[3]/setStyle", "clip", "rect(0.3333in, 0.3333in, 0.6667in, 0.3333in)");
+  // rotated: the frame of the box, rotated with it
+  assertXPath(m_doc, "/document/page/layer[4]/drawGraphicObject", "width", "2.0000in");
+  assertXPath(m_doc, "/document/page/layer[4]/drawGraphicObject", "rotate", "330.0000");
+  assertXPath(m_doc, "/document/page/layer[4]/setStyle", "clip", "rect(1.0417in, 1.0417in, 1.0417in, 1.0417in)");
 }
 
 // N="X" on <Position>/<Alignment> is shorter than the "Position"/"Alignment"

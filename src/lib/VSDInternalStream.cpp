@@ -11,6 +11,15 @@
 
 #include <string.h>
 
+#include <algorithm>
+
+namespace
+{
+
+const unsigned long MAX_STREAM_SIZE = 1ul << 30;
+
+}
+
 VSDInternalStream::VSDInternalStream(librevenge::RVNGInputStream *input, unsigned long size, bool compressed) :
   librevenge::RVNGInputStream(),
   m_offset(0),
@@ -25,7 +34,7 @@ VSDInternalStream::VSDInternalStream(librevenge::RVNGInputStream *input, unsigne
 
   if (!compressed)
   {
-    m_buffer.assign(tmpBuffer, tmpBuffer + tmpNumBytesRead);
+    m_buffer.assign(tmpBuffer, tmpBuffer + std::min(tmpNumBytesRead, MAX_STREAM_SIZE));
   }
   else
   {
@@ -33,7 +42,7 @@ VSDInternalStream::VSDInternalStream(librevenge::RVNGInputStream *input, unsigne
     unsigned pos = 0;
     unsigned offset = 0;
 
-    while (offset < tmpNumBytesRead)
+    while (offset < tmpNumBytesRead && m_buffer.size() < MAX_STREAM_SIZE)
     {
       unsigned flag = tmpBuffer[offset++];
       if (offset > tmpNumBytesRead-1)
@@ -82,12 +91,13 @@ const unsigned char *VSDInternalStream::read(unsigned long numBytes, unsigned lo
   if (numBytes == 0)
     return nullptr;
 
-  int numBytesToRead;
+  if (m_offset < 0)
+    return nullptr;
 
-  if (numBytes < m_buffer.size() - m_offset)
-    numBytesToRead = numBytes;
-  else
-    numBytesToRead = m_buffer.size() - m_offset;
+  const unsigned long bufSize = m_buffer.size();
+  const unsigned long pos = static_cast<unsigned long>(m_offset);
+  const unsigned long remaining = pos < bufSize ? bufSize - pos : 0;
+  const unsigned long numBytesToRead = numBytes < remaining ? numBytes : remaining;
 
   numBytesRead = numBytesToRead; // about as paranoid as we can be..
 

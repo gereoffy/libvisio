@@ -37,7 +37,7 @@ libvisio::VSDParser::VSDParser(librevenge::RVNGInputStream *input, librevenge::R
     m_stencils(), m_currentStencil(nullptr), m_shape(), m_isStencilStarted(false), m_isInStyles(false),
     m_currentShapeLevel(0), m_currentShapeID(MINUS_ONE), m_currentLayerListLevel(0), m_extractStencils(false), m_colours(),
     m_isBackgroundPage(false), m_isShapeStarted(false), m_shadowOffsetX(0.0), m_shadowOffsetY(0.0),
-    m_currentGeometryList(nullptr), m_currentGeomListCount(0), m_fonts(), m_names(), m_namesMapMap(),
+    m_currentGeometryList(nullptr), m_currentGeomListCount(0), m_shapeChildOrder(), m_geomListChunkIds(), m_fonts(), m_names(), m_namesMapMap(),
     m_currentPageName(), m_currentTabSet()
 {}
 
@@ -739,9 +739,16 @@ void libvisio::VSDParser::_orderGeometries()
   if (sameOrder)
     return;
   std::map<unsigned, VSDGeometryList> sorted;
+  std::map<unsigned, unsigned> sortedChunkIds;
   for (size_t i = 0; i < order.size(); i++)
+  {
     sorted[(unsigned)i] = std::move(m_shape.m_geometries[order[i].second]);
+    auto chunkId = m_geomListChunkIds.find(order[i].second);
+    if (chunkId != m_geomListChunkIds.end())
+      sortedChunkIds[(unsigned)i] = chunkId->second;
+  }
   m_shape.m_geometries = std::move(sorted);
+  m_geomListChunkIds = std::move(sortedChunkIds);
   m_currentGeometryList = nullptr;
 }
 
@@ -1323,19 +1330,6 @@ void libvisio::VSDParser::readShape(librevenge::RVNGInputStream *input)
   m_currentGeomListCount = 0;
   m_shapeChildOrder.clear();
   m_geomListChunkIds.clear();
-  if (m_header.list)   // a list chunk: its data starts with the length of a sub-header and of the list of its children's chunk ids
-  {
-    long start = input->tell();
-    uint32_t subHeaderLength = readU32(input);
-    uint32_t childrenListLength = readU32(input);
-    if (subHeaderLength <= 4096 && childrenListLength <= 4096 && subHeaderLength + childrenListLength <= getRemainingLength(input))
-    {
-      input->seek(subHeaderLength, librevenge::RVNG_SEEK_CUR);
-      for (size_t i = 0; i < childrenListLength / sizeof(uint32_t); i++)
-        m_shapeChildOrder.push_back(readU32(input));
-    }
-    input->seek(start, librevenge::RVNG_SEEK_SET);
-  }
   m_isShapeStarted = true;
   m_shapeList.clear();
   if (m_header.id != MINUS_ONE)
@@ -1350,6 +1344,19 @@ void libvisio::VSDParser::readShape(librevenge::RVNGInputStream *input)
 
   try
   {
+    if (m_header.list)   // a list chunk: its data starts with the length of a sub-header and of the list of its children's chunk ids
+    {
+      long start = input->tell();
+      uint32_t subHeaderLength = readU32(input);
+      uint32_t childrenListLength = readU32(input);
+      if (subHeaderLength <= 4096 && childrenListLength <= 4096 && subHeaderLength + childrenListLength <= getRemainingLength(input))
+      {
+        input->seek(subHeaderLength, librevenge::RVNG_SEEK_CUR);
+        for (size_t i = 0; i < childrenListLength / sizeof(uint32_t); i++)
+          m_shapeChildOrder.push_back(readU32(input));
+      }
+      input->seek(start, librevenge::RVNG_SEEK_SET);
+    }
     input->seek(10, librevenge::RVNG_SEEK_CUR);
     parent = readU32(input);
     input->seek(4, librevenge::RVNG_SEEK_CUR);
