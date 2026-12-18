@@ -1,3 +1,15 @@
+ARCHIVED: this fork is no longer maintained. It held the fixes made for the
+Visio support of nitroview (https://github.com/gereoffy/jpeg-nitro), and
+LibreOffice's libvisio took them in December 2026 (Gerrit changes 214215 ..
+214226), so the fork has no reason to exist any more. Use upstream libvisio
+(https://git.libreoffice.org/libvisio, mirrored at
+https://github.com/LibreOffice/libvisio). What nitroview still changes in it
+lives on as patches to upstream libvisio in its repository,
+jpeg-nitro/patches/libvisio/: text through iconv instead of ICU, cropped
+pictures as the whole picture with the shape's box as libvisio:clip-path (for
+any picture format) instead of fo:clip, and gradient stops in the file's
+order.
+
 libvisio is a library and a set of tools for reading and converting MS
 Visio diagrams.
 
